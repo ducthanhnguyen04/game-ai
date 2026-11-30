@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#211e39">
+<title>Blast the Boba! ✨</title>
+<style>
+:root {
+  --purple: #a78bfa;
+  --dark: #252044;
+  --pink: #ff9fc7;
+  --teal: #75d9c3;
+  --orange: #ffb36b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; display: flex; align-items: center;
+  justify-content: center; padding: 20px; background: #211e39;
+  font-family: "Trebuchet MS", Arial, sans-serif; color: white;
+}
+.game-wrapper { width: min(960px, 100%); text-align: center; }
+h1 {
+  font-family: monospace; font-size: clamp(20px, 4vw, 34px);
+  color: #ffcc86; text-shadow: 4px 4px #754d86;
+  margin: 0 0 12px; line-height: 1.5; font-weight: 900;
+}
+.subtitle { color: #c9c0ed; margin-bottom: 20px; font-size: 15px; }
+.hud {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; padding: 12px 16px; background: #383253;
+  border: 3px solid #75649b; border-bottom: none;
+  border-radius: 15px 15px 0 0; flex-wrap: wrap;
+}
+.stat { font-family: monospace; font-size: clamp(11px, 2vw, 15px); font-weight: bold; color: #fff2bd; }
+.stat span { color: #8ee7d1; }
+.hearts { letter-spacing: 3px; font-size: 21px; }
+.canvas-container { position: relative; overflow: hidden; border: 3px solid #75649b; background: #302e53; line-height: 0; }
+canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; touch-action: manipulation; }
+.overlay {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; background: rgba(29,25,54,.82);
+  backdrop-filter: blur(3px); padding: 20px; z-index: 2;
+}
+.overlay.hidden { display: none; }
+.modal {
+  width: min(430px, 100%); padding: 28px 20px; background: #49416b;
+  border: 4px solid #c2a6fa; border-radius: 20px;
+  box-shadow: 0 8px 0 #252044; line-height: 1.5;
+}
+.modal h2 { font-family: monospace; font-size: clamp(16px,3vw,22px); line-height: 1.7; color: #ffcc86; }
+.modal p { font-size: 16px; color: #eee6ff; line-height: 1.7; }
+.duration-picker {
+  display: flex; justify-content: center; gap: 12px;
+  margin: 16px 0 20px; flex-wrap: wrap;
+}
+.duration-option {
+  min-width: 105px; padding: 12px 18px;
+  color: #eee6ff; background: #393252;
+  border: 3px solid #8575aa; box-shadow: 0 4px 0 #252044;
+}
+.duration-option:hover { box-shadow: 0 6px 0 #252044; }
+.duration-option.selected {
+  color: #302444; background: #a7e8d2;
+  border-color: #d0ffe9; box-shadow: 0 4px 0 #4c9c88;
+}
+.duration-option.selected:hover { box-shadow: 0 6px 0 #4c9c88; }
+
+button {
+  border: none; cursor: pointer; font-weight: 900; font-family: monospace;
+  font-size: 13px; padding: 15px 22px; border-radius: 12px;
+  background: #ffb36b; color: #442e55; box-shadow: 0 5px 0 #c47753;
+  transition: transform .1s, box-shadow .1s; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none;
+}
+button:hover { transform: translateY(-2px); box-shadow: 0 7px 0 #c47753; }
+button:active { transform: translateY(4px); box-shadow: 0 1px 0 #c47753; }
+button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+.controls {
+  display: flex; justify-content: center; align-items: center; gap: 13px;
+  padding: 16px; background: #383253; border: 3px solid #75649b;
+  border-top: none; border-radius: 0 0 15px 15px; flex-wrap: wrap;
+}
+.move-button { background: #75d9c3; color: #263c4b; box-shadow: 0 5px 0 #408f83; min-width: 55px; padding: 14px; font-size: 18px; }
+.move-button:active { box-shadow: 0 1px 0 #408f83; }
+.cast-button { background: #b69bff; box-shadow: 0 5px 0 #7660bd; color: #2c2352; min-width: 190px; }
+.cast-button:hover { box-shadow: 0 7px 0 #7660bd; }
+.cast-button:active { box-shadow: 0 1px 0 #7660bd; }
+.hint { font-size: 13px; color: #c9c0ed; }
+@media (max-width: 550px) {
+  body { padding: 10px; }
+  .hud { justify-content: center; }
+  .stat { font-size: 10px; }
+  .controls { gap: 10px; }
+  .cast-button { min-width: 155px; font-size: 11px; }
+  .hint { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="game-wrapper">
+  <h1>✨ BLAST THE BOBA ✨</h1>
+  <div class="subtitle">A magical little adventure with Fox Wizard!</div>
+
+  <div class="hud">
+    <div class="stat">SCORE: <span id="score">0</span></div>
+    <div class="stat">TIME: <span id="time">30</span>s</div>
+    <div class="stat">HP: <span id="hearts" class="hearts">❤️❤️❤️</span></div>
+  </div>
+
+  <div class="canvas-container">
+    <canvas id="game" width="900" height="520" aria-label="Blast the Boba game area"></canvas>
+
+    <div class="overlay" id="startOverlay">
+      <div class="modal">
+        <h2>🦊 Fox Wizard!</h2>
+        <p>The yummy monsters are coming!<br>Protect your magical forest.<br>Throw magical green veggies to stop the yummy monsters!</p>
+        <p>🥦 Aim: Arrow Up / Down<br>🌿 Move: W / S<br>✨ Shoot: Space or Throw Greens!</p>
+        <p><strong>Choose your play time:</strong></p>
+        <div class="duration-picker" role="group" aria-label="Choose game duration">
+          <button type="button" class="duration-option" data-duration="20" aria-pressed="false">20 SECONDS</button>
+          <button type="button" class="duration-option selected" data-duration="30" aria-pressed="true">30 SECONDS</button>
+        </div>
+        <button id="startBtn">START GAME</button>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="endOverlay">
+      <div class="modal">
+        <h2 id="endTitle">GAME OVER!</h2>
+        <p id="endMessage">Great adventure!</p>
+        <p>⭐ Final Score: <strong id="finalScore">0</strong></p>
+        <button id="restartBtn">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="upBtn" class="move-button" aria-label="Aim higher">▲ AIM</button>
+    <button id="downBtn" class="move-button" aria-label="Aim lower">▼ AIM</button>
+    <button class="cast-button" id="castBtn">🥦 THROW GREENS</button>
+    <div class="hint">Hold ▲ / ▼ to aim · W / S move · SPACE to throw</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ==================================================
+// ELEMENTS AND GAME STATE
+// ==================================================
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+
+const scoreEl = document.getElementById("score");
+const timeEl = document.getElementById("time");
+const heartsEl = document.getElementById("hearts");
+const startOverlay = document.getElementById("startOverlay");
+const endOverlay = document.getElementById("endOverlay");
+
+const foods = ["🧋", "🍗", "🍩", "🍦", "🍟"];
+
+let gameState = "ready";
+let score = 0;
+let hearts = 3;
+let timeLeft = 30;
+let selectedDuration = 30;
+let elapsed = 0;
+let lastTime = 0;
+let spawnTimer = 0;
+let goldenTimer = 0;
+let bossSpawned = false;
+let bossDefeated = false;
+
+let monsters = [];
+let stars = [];
+let particles = [];
+let texts = [];
+let boss = null;
+let animationFrameId = null;
+
+const fox = {
+  x: 110,
+  y: 365,
+  speed: 260,
+  minY: 145,
+  maxY: 355
+};
+
+const keys = { up: false, down: false, moveUp: false, moveDown: false };
+const touch = { up: false, down: false };
+const aim = { angle: 0, speed: 100 };
+let audioContext = null;
+let musicInterval = null;
+let musicStep = 0;
+
+// ==================================================
+// BACKGROUND
+// ==================================================
+const starsBg = Array.from({ length: 65 }, () => ({
+  x: Math.random() * W,
+  y: Math.random() * H,
+  size: Math.random() * 3 + 1,
+  alpha: Math.random()
+}));
+
+const trees = Array.from({ length: 18 }, (_, i) => ({
+  x: i * 55 + Math.random() * 20,
+  h: 90 + Math.random() * 120,
+  color: ["#385d64", "#385269", "#514a70", "#396d65"][i % 4]
+}));
+
+function drawBackground() {
+  const gradient = ctx.createLinearGradient(0, 0, 0, H);
+  gradient.addColorStop(0, "#333050");
+  gradient.addColorStop(0.55, "#51476b");
+  gradient.addColorStop(1, "#8b665f");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = "#ffdcaa";
+  ctx.fillRect(735, 55, 35, 35);
+  ctx.fillRect(725, 65, 55, 15);
+
+  starsBg.forEach(s => {
+    ctx.globalAlpha = 0.4 + Math.sin(elapsed * 2 + s.alpha * 5) * 0.3;
+    ctx.fillStyle = "#fff3bd";
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  });
+  ctx.globalAlpha = 1;
+
+  trees.forEach(t => {
+    ctx.fillStyle = "#352f50";
+    ctx.fillRect(t.x + 20, H - t.h + 40, 15, t.h);
+    ctx.fillStyle = t.color;
+    ctx.fillRect(t.x, H - t.h, 55, 65);
+    ctx.fillRect(t.x - 12, H - t.h + 25, 25, 55);
+    ctx.fillRect(t.x + 40, H - t.h + 30, 25, 45);
+  });
+
+  ctx.fillStyle = "#345d58";
+  ctx.fillRect(0, 450, W, 70);
+  ctx.fillStyle = "#50836d";
+  ctx.fillRect(0, 450, W, 8);
+
+  for (let i = 0; i < W; i += 30) {
+    ctx.fillStyle = "#78aa79";
+    ctx.fillRect(i, 465 + Math.sin(i) * 4, 8, 5);
+  }
+
+  for (let i = 0; i < 14; i++) {
+    const x = i * 70 + 20;
+    ctx.fillStyle = ["#ffb5c8", "#ffd47e", "#bba4ff"][i % 3];
+    ctx.fillRect(x, 490, 7, 7);
+    ctx.fillRect(x + 7, 483, 7, 7);
+    ctx.fillRect(x + 14, 490, 7, 7);
+    ctx.fillStyle = "#ffe8a5";
+    ctx.fillRect(x + 7, 490, 7, 7);
+  }
+}
+
+function pixel(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+}
+
+// ==================================================
+// FOX WIZARD
+// fox.y is the top/aim reference; staff tip is fox.y + 5
+// ==================================================
+function drawFox() {
+  const x = fox.x;
+  const y = fox.y;
+
+  ctx.fillStyle = "rgba(0,0,0,.2)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 82, 40, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  pixel(x - 37, y + 35, 24, 25, "#e67a42");
+  pixel(x - 45, y + 30, 20, 20, "#fff0d2");
+  pixel(x - 38, y + 42, 18, 12, "#fff0d2");
+
+  pixel(x - 22, y + 25, 44, 60, "#dc7945");
+  pixel(x - 15, y + 30, 30, 50, "#f3a45f");
+  pixel(x - 10, y + 62, 20, 18, "#fff0d2");
+
+  pixel(x - 22, y + 78, 18, 10, "#74405d");
+  pixel(x + 5, y + 78, 18, 10, "#74405d");
+
+  pixel(x - 30, y - 28, 60, 53, "#ef9a54");
+  pixel(x - 25, y - 40, 18, 22, "#ef9a54");
+  pixel(x + 7, y - 40, 18, 22, "#ef9a54");
+
+  pixel(x - 20, y - 32, 8, 12, "#ffb0b0");
+  pixel(x + 12, y - 32, 8, 12, "#ffb0b0");
+
+  pixel(x - 22, y - 8, 44, 20, "#fff0d2");
+  pixel(x - 8, y + 1, 16, 10, "#fff0d2");
+
+  pixel(x - 15, y - 17, 5, 8, "#302444");
+  pixel(x + 10, y - 17, 5, 8, "#302444");
+  pixel(x - 3, y + 1, 6, 5, "#74405d");
+
+  // Purple wizard hat
+  pixel(x - 35, y - 43, 70, 8, "#7655bc");
+  pixel(x - 23, y - 55, 48, 13, "#7655bc");
+  pixel(x - 14, y - 70, 30, 17, "#8d6bd5");
+  pixel(x - 7, y - 82, 16, 15, "#8d6bd5");
+
+  // Hat star
+  pixel(x + 5, y - 60, 5, 5, "#ffe18c");
+  pixel(x + 1, y - 56, 13, 5, "#ffe18c");
+  pixel(x + 5, y - 51, 5, 5, "#ffe18c");
+
+  // Staff and glowing tip
+  pixel(x + 39, y + 12, 7, 70, "#b98455");
+  pixel(x + 37, y + 8, 11, 7, "#e3b778");
+  ctx.fillStyle = "#ffe58d";
+  ctx.font = "32px serif";
+  ctx.fillText("★", x + 26, y + 10);
+
+  // Dotted trajectory guide shows the direction selected by the player.
+  const aimRadians = aim.angle * Math.PI / 180;
+  const guideStartX = x + 48;
+  const guideStartY = y + 5;
+  ctx.save();
+  ctx.setLineDash([5, 7]);
+  ctx.strokeStyle = "rgba(210, 255, 174, 0.8)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(guideStartX, guideStartY);
+  ctx.lineTo(
+    guideStartX + Math.cos(aimRadians) * 105,
+    guideStartY + Math.sin(aimRadians) * 105
+  );
+  ctx.stroke();
+  ctx.restore();
+}
+
+function updateFox(dt) {
+  // W/S (or the fox movement keys) move the wizard vertically.
+  let direction = 0;
+  if (keys.moveUp) direction -= 1;
+  if (keys.moveDown) direction += 1;
+
+  fox.y += direction * fox.speed * dt;
+  fox.y = Math.max(fox.minY, Math.min(fox.maxY, fox.y));
+
+  // Arrow keys / on-screen buttons manually choose the firing angle.
+  let aimDirection = 0;
+  if (keys.up || touch.up) aimDirection -= 1;
+  if (keys.down || touch.down) aimDirection += 1;
+
+  aim.angle += aimDirection * aim.speed * dt;
+  aim.angle = Math.max(-65, Math.min(65, aim.angle));
+}
+
+// ==================================================
+// MONSTERS
+// ==================================================
+function spawnMonster(golden = false) {
+  const emoji = foods[Math.floor(Math.random() * foods.length)];
+  monsters.push({
+    x: W + 40,
+    y: 155 + Math.random() * 265,
+    size: golden ? 30 : 25,
+    emoji,
+    speed: golden ? 1.7 : 1.1 + Math.random() * 1.1,
+    golden,
+    hit: false,
+    remove: false
+  });
+}
+
+function drawMonster(m) {
+  ctx.save();
+  ctx.translate(m.x, m.y);
+
+  ctx.fillStyle = "rgba(0,0,0,.2)";
+  ctx.beginPath();
+  ctx.ellipse(0, 28, m.size * 0.65, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (m.golden) {
+    ctx.fillStyle = "#ffce62";
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#a35d34";
+    ctx.fillRect(-13, -8, 6, 8);
+    ctx.fillRect(7, -8, 6, 8);
+    ctx.fillRect(-5, 5, 12, 4);
+
+    ctx.fillStyle = "#fff3b0";
+    ctx.fillRect(-19, -18, 8, 6);
+
+    ctx.font = "20px serif";
+    ctx.fillText("✨", 15, -23);
+  } else {
+    ctx.font = `${m.size * 1.7}px serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(m.emoji, 0, 0);
+
+    ctx.fillStyle = "#302444";
+    ctx.fillRect(-9, -5, 4, 5);
+    ctx.fillRect(6, -5, 4, 5);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(-8, -5, 2, 2);
+    ctx.fillRect(7, -5, 2, 2);
+  }
+
+  ctx.restore();
+}
+
+// ==================================================
+// BOSS
+// ==================================================
+function drawBoss() {
+  if (!boss) return;
+
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  ctx.shadowColor = "#ffd66d";
+  ctx.shadowBlur = 25;
+
+  ctx.fillStyle = "#d88c65";
+  ctx.fillRect(-55, -50, 110, 105);
+  ctx.fillStyle = "#fff0d2";
+  ctx.fillRect(-45, -40, 90, 80);
+  ctx.fillStyle = "#8d56c0";
+  ctx.fillRect(-45, -40, 90, 25);
+  ctx.fillStyle = "#f3a8d0";
+  ctx.fillRect(-40, -10, 80, 35);
+
+  ctx.fillStyle = "#ffcf6c";
+  ctx.fillRect(15, -85, 13, 50);
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#302444";
+  ctx.fillRect(-22, -10, 10, 12);
+  ctx.fillRect(12, -10, 10, 12);
+
+  ctx.fillStyle = "#a94e70";
+  ctx.fillRect(-8, 15, 18, 5);
+
+  ctx.fillStyle = "#49314b";
+  ctx.fillRect(-30, 35, 13, 13);
+  ctx.fillRect(-5, 35, 13, 13);
+  ctx.fillRect(20, 35, 13, 13);
+  ctx.restore();
+
+  ctx.fillStyle = "#382d4e";
+  ctx.fillRect(boss.x - 55, boss.y - 110, 110, 12);
+  ctx.fillStyle = "#ffcb6b";
+  ctx.fillRect(boss.x - 53, boss.y - 108, 106 * boss.hp / 5, 8);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 12px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText(`BOSS ${boss.hp}/5`, boss.x, boss.y - 120);
+}
+
+// ==================================================
+// AUTO-AIM PROJECTILES
+// ==================================================
+function shootStar() {
+  if (gameState !== "playing") return;
+
+  const startX = fox.x + 48;
+  const startY = fox.y + 5;
+  const angle = aim.angle * Math.PI / 180;
+
+  // The player controls the angle. Negative angles travel upward.
+  const speed = 650;
+  stars.push({
+    x: startX,
+    y: startY,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    rotation: 0,
+    remove: false
+  });
+}
+function drawStars() {
+  // Draw each projectile as a tiny pixel-art broccoli instead of a star.
+  stars.forEach(s => {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rotation);
+
+    // Green broccoli crown made from chunky pixel-like blocks.
+    ctx.fillStyle = "#237b4b";
+    ctx.fillRect(-13, -5, 26, 12);
+    ctx.fillRect(-9, -12, 18, 9);
+    ctx.fillRect(-5, -16, 10, 7);
+
+    ctx.fillStyle = "#48b96d";
+    ctx.fillRect(-11, -8, 8, 7);
+    ctx.fillRect(-3, -14, 8, 8);
+    ctx.fillRect(5, -7, 7, 7);
+    ctx.fillRect(-5, 0, 10, 6);
+
+    // Small light-green highlights.
+    ctx.fillStyle = "#a5e58a";
+    ctx.fillRect(-8, -8, 4, 3);
+    ctx.fillRect(0, -13, 4, 3);
+    ctx.fillRect(6, -5, 3, 3);
+
+    // Short stem.
+    ctx.fillStyle = "#b8dc75";
+    ctx.fillRect(-3, 6, 7, 8);
+    ctx.fillStyle = "#e0ee9b";
+    ctx.fillRect(-1, 7, 3, 5);
+
+    ctx.restore();
+  });
+}
+
+// ==================================================
+// PARTICLES AND FLOATING TEXT
+// ==================================================
+function burst(x, y, color = "#ffe58d") {
+  for (let i = 0; i < 14; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 1 + Math.random() * 4;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.7 + Math.random() * 0.4,
+      color,
+      size: 3 + Math.random() * 5
+    });
+  }
+}
+
+function showText(x, y, message, color = "#fff1a6") {
+  texts.push({ x, y, message, life: 1.2, color });
+}
+
+function updateEffects(dt) {
+  particles.forEach(p => {
+    p.x += p.vx * dt * 60;
+    p.y += p.vy * dt * 60;
+    p.life -= dt;
+  });
+  particles = particles.filter(p => p.life > 0);
+
+  texts.forEach(t => {
+    t.y -= 35 * dt;
+    t.life -= dt;
+  });
+  texts = texts.filter(t => t.life > 0);
+}
+
+function drawEffects() {
+  particles.forEach(p => {
+    ctx.globalAlpha = Math.max(0, p.life / 1.1);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  });
+
+  texts.forEach(t => {
+    ctx.globalAlpha = Math.max(0, t.life / 1.2);
+    ctx.fillStyle = t.color;
+    ctx.font = "bold 24px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(t.message, t.x, t.y);
+  });
+
+  ctx.globalAlpha = 1;
+}
+
+
+// ==================================================
+// WEB AUDIO: CHEERFUL BACKGROUND MUSIC + POP SFX
+// Audio starts only after the player presses Start.
+// ==================================================
+function getAudioContext() {
+  if (!audioContext) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    audioContext = new AudioCtx();
+  }
+  if (audioContext.state === "suspended") audioContext.resume();
+  return audioContext;
+}
+
+function playTone(frequency, duration = 0.16, volume = 0.035, type = "triangle", when = 0) {
+  const audio = getAudioContext();
+  if (!audio) return;
+
+  const now = audio.currentTime + when;
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  oscillator.connect(gain);
+  gain.connect(audio.destination);
+  oscillator.start(now);
+  oscillator.stop(now + duration + 0.02);
+}
+
+function playPop() {
+  const audio = getAudioContext();
+  if (!audio) return;
+
+  const now = audio.currentTime;
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(620, now);
+  oscillator.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.22, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+
+  oscillator.connect(gain);
+  gain.connect(audio.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.17);
+
+  // Tiny sparkling overtone makes the hit sound feel playful.
+  playTone(980, 0.08, 0.035, "triangle", 0.015);
+}
+
+function startBackgroundMusic() {
+  const audio = getAudioContext();
+  if (!audio) return;
+
+  stopBackgroundMusic();
+  musicStep = 0;
+
+  // A light, cheerful original chiptune melody (C major).
+  const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46,
+                  523.25, 659.25, 783.99, 1046.5, 880, 783.99, 659.25, 587.33];
+  const bass = [130.81, 130.81, 164.81, 164.81, 146.83, 146.83, 174.61, 174.61];
+
+  const playMusicStep = () => {
+    if (gameState !== "playing") return;
+    const note = melody[musicStep % melody.length];
+    const bassNote = bass[musicStep % bass.length];
+
+    playTone(note, 0.20, 0.025, "square");
+    playTone(bassNote, 0.24, 0.018, "triangle");
+    if (musicStep % 4 === 0) playTone(note * 1.5, 0.12, 0.012, "sine", 0.06);
+
+    musicStep++;
+  };
+
+  playMusicStep();
+  musicInterval = window.setInterval(playMusicStep, 260);
+}
+
+function stopBackgroundMusic() {
+  if (musicInterval !== null) {
+    clearInterval(musicInterval);
+    musicInterval = null;
+  }
+}
+
+// ==================================================
+// COLLISION AND SCORE
+// ==================================================
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function updateHUD() {
+  scoreEl.textContent = score;
+  timeEl.textContent = Math.max(0, Math.ceil(timeLeft));
+  heartsEl.textContent = "❤️".repeat(hearts) + "🖤".repeat(3 - hearts);
+}
+
+function loseHeart() {
+  if (hearts <= 0 || gameState !== "playing") return;
+
+  hearts--;
+  updateHUD();
+  burst(fox.x, fox.y, "#ff8ca8");
+  showText(fox.x, fox.y - 75, "-1 HP!", "#ff9fba");
+
+  if (hearts <= 0) endGame(false);
+}
+
+function checkCollisions() {
+  for (const star of stars) {
+    if (star.remove) continue;
+
+    // Boss collision: a generous circular hit area around the large cup.
+    if (boss && distance(star, boss) < 72) {
+      star.remove = true;
+      playPop();
+      boss.hp--;
+      burst(star.x, star.y, "#ffdc77");
+      showText(boss.x, boss.y - 70, "POW!", "#ffe58d");
+
+      if (boss.hp <= 0) {
+        const defeatedX = boss.x;
+        const defeatedY = boss.y;
+        boss = null;
+        bossDefeated = true;
+        score += 5;
+        updateHUD();
+        burst(defeatedX, defeatedY, "#ffdf70");
+        showText(W / 2, 190, "+5 BONUS!", "#ffe58d");
+        showText(W / 2, 235, "CONGRATULATIONS!", "#a7ffe2");
+        showText(W / 2, 275, "YOU RESISTED THE TEMPTATION!", "#ffdf8b");
+      }
+      continue;
+    }
+
+    // Food and golden boba collision.
+    for (const monster of monsters) {
+      if (star.remove || monster.hit || monster.remove) continue;
+
+      if (distance(star, monster) < monster.size + 20) {
+        star.remove = true;
+        playPop();
+        monster.hit = true;
+
+        burst(
+          monster.x,
+          monster.y,
+          monster.golden ? "#ffdf70" : "#ffb2df"
+        );
+        showText(monster.x, monster.y - 30, "POW!", "#fff1a6");
+
+        if (monster.golden) {
+          if (hearts < 3) {
+            hearts++;
+            showText(monster.x, monster.y - 60, "+1 HEART!", "#a7ffe2");
+          } else {
+            showText(monster.x, monster.y - 60, "FULL HP!", "#ffe58d");
+          }
+        } else {
+          score++;
+        }
+
+        updateHUD();
+      }
+    }
+  }
+
+  stars = stars.filter(s => !s.remove);
+  monsters = monsters.filter(m => !m.hit && !m.remove);
+}
+
+// ==================================================
+// MAIN UPDATE
+// ==================================================
+function update(dt) {
+  if (gameState !== "playing") return;
+
+  updateFox(dt);
+
+  elapsed += dt;
+  timeLeft = Math.max(0, selectedDuration - elapsed);
+  updateHUD();
+
+  // Spawn food.
+  spawnTimer += dt;
+  if (spawnTimer >= 1.1) {
+    spawnTimer = 0;
+    spawnMonster();
+  }
+
+  // Golden boba occasionally appears.
+  goldenTimer += dt;
+  if (goldenTimer >= 8) {
+    goldenTimer = 0;
+    if (Math.random() < 0.75) spawnMonster(true);
+  }
+
+  // Boss arrives during the final eight seconds.
+  if (timeLeft <= 8 && !bossSpawned) {
+    bossSpawned = true;
+    boss = { x: W - 140, y: 260, hp: 5 };
+    showText(W / 2, 180, "BOSS INCOMING!", "#ffdf8b");
+  }
+
+  // Move monsters and check if they reach the fox's side.
+  for (const monster of monsters) {
+    monster.x -= monster.speed * dt * 60;
+
+    if (monster.x < fox.x + 25) {
+      // Monsters only hurt the fox if they reach its vertical lane.
+      if (Math.abs(monster.y - (fox.y + 25)) < 65) {
+        loseHeart();
+      }
+      monster.remove = true;
+    }
+  }
+  monsters = monsters.filter(m => !m.remove);
+
+  // Move homing-direction stars along their chosen trajectories.
+  for (const star of stars) {
+    star.x += star.vx * dt;
+    star.y += star.vy * dt;
+    star.rotation += dt * 6;
+  }
+  stars = stars.filter(s =>
+    s.x < W + 40 && s.x > -40 &&
+    s.y < H + 40 && s.y > -40
+  );
+
+  // Gentle boss bobbing.
+  if (boss) boss.y = 260 + Math.sin(elapsed * 3) * 12;
+
+  checkCollisions();
+  updateEffects(dt);
+
+  if (timeLeft <= 0 && gameState === "playing") {
+    endGame(true);
+  }
+}
+
+// ==================================================
+// RENDER
+// ==================================================
+function draw() {
+  drawBackground();
+  drawFox();
+  monsters.forEach(drawMonster);
+  drawStars();
+  drawBoss();
+  drawEffects();
+}
+
+// ==================================================
+// GAME START / END / RESTART
+// ==================================================
+function startGame() {
+  score = 0;
+  hearts = 3;
+  timeLeft = selectedDuration;
+  elapsed = 0;
+
+  spawnTimer = 0;
+  goldenTimer = 0;
+  bossSpawned = false;
+  bossDefeated = false;
+
+  monsters = [];
+  stars = [];
+  particles = [];
+  texts = [];
+  boss = null;
+
+  fox.y = 365;
+  aim.angle = 0;
+
+  keys.up = false;
+  keys.down = false;
+  keys.moveUp = false;
+  keys.moveDown = false;
+  touch.up = false;
+  touch.down = false;
+
+  lastTime = 0;
+  gameState = "playing";
+  startBackgroundMusic();
+
+  updateHUD();
+  startOverlay.classList.add("hidden");
+  endOverlay.classList.add("hidden");
+}
+
+function endGame() {
+  if (gameState !== "playing") return;
+
+  gameState = "ended";
+  stopBackgroundMusic();
+  keys.up = false;
+  keys.down = false;
+  keys.moveUp = false;
+  keys.moveDown = false;
+  touch.up = false;
+  touch.down = false;
+
+  document.getElementById("finalScore").textContent = score;
+
+  const title = document.getElementById("endTitle");
+  const message = document.getElementById("endMessage");
+
+  if (bossDefeated) {
+    title.textContent = "YOU DID IT! ✨";
+    message.textContent = "Congratulations, you resisted the temptation!";
+  } else if (hearts <= 0) {
+    title.textContent = "OH NO! 💔";
+    message.textContent = "The yummy monsters got you! Try again, little wizard!";
+  } else {
+    title.textContent = "TIME IS UP! ⏰";
+    message.textContent = "What a magical adventure! Great job, little wizard!";
+  }
+
+  endOverlay.classList.remove("hidden");
+}
+
+// ==================================================
+// KEYBOARD CONTROLS
+// ==================================================
+window.addEventListener("keydown", e => {
+  if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) {
+    e.preventDefault();
+  }
+  if (gameState !== "playing") return;
+
+  if (e.code === "ArrowUp") keys.up = true;
+  if (e.code === "ArrowDown") keys.down = true;
+  if (e.code === "KeyW") keys.moveUp = true;
+  if (e.code === "KeyS") keys.moveDown = true;
+  if (e.code === "Space" && !e.repeat) shootStar();
+});
+
+window.addEventListener("keyup", e => {
+  if (e.code === "ArrowUp") keys.up = false;
+  if (e.code === "ArrowDown") keys.down = false;
+  if (e.code === "KeyW") keys.moveUp = false;
+  if (e.code === "KeyS") keys.moveDown = false;
+});
+
+window.addEventListener("blur", () => {
+  keys.up = false;
+  keys.down = false;
+  keys.moveUp = false;
+  keys.moveDown = false;
+  touch.up = false;
+  touch.down = false;
+});
+
+// ==================================================
+// MOBILE HOLD-TO-MOVE CONTROLS
+// ==================================================
+function setupMoveButton(buttonId, direction) {
+  const button = document.getElementById(buttonId);
+
+  button.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (gameState !== "playing") return;
+    touch[direction] = true;
+    button.setPointerCapture(e.pointerId);
+  });
+
+  const stop = e => {
+    e.preventDefault();
+    touch[direction] = false;
+  };
+
+  button.addEventListener("pointerup", stop);
+  button.addEventListener("pointercancel", stop);
+  button.addEventListener("lostpointercapture", () => {
+    touch[direction] = false;
+  });
+}
+
+setupMoveButton("upBtn", "up");
+setupMoveButton("downBtn", "down");
+
+// ==================================================
+// BUTTONS
+// ==================================================
+
+document.querySelectorAll(".duration-option").forEach(button => {
+  button.addEventListener("click", () => {
+    if (gameState === "playing") return;
+
+    selectedDuration = Number(button.dataset.duration);
+    timeLeft = selectedDuration;
+    timeEl.textContent = selectedDuration;
+
+    document.querySelectorAll(".duration-option").forEach(option => {
+      const isSelected = option === button;
+      option.classList.toggle("selected", isSelected);
+      option.setAttribute("aria-pressed", String(isSelected));
+    });
+  });
+});
+
+document.getElementById("castBtn").addEventListener("click", shootStar);
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("restartBtn").addEventListener("click", startGame);
+
+// ==================================================
+// SINGLE ANIMATION LOOP
+// ==================================================
+function loop(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+  lastTime = timestamp;
+
+  if (gameState === "playing") update(dt);
+  draw();
+
+  animationFrameId = requestAnimationFrame(loop);
+}
+
+// Initial screen.
+timeLeft = selectedDuration;
+updateHUD();
+draw();
+animationFrameId = requestAnimationFrame(loop);
+</script>
+</body>
+</html>
