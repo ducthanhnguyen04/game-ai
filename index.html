@@ -115,7 +115,7 @@ button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
       <div class="modal">
         <h2>🦊 Fox Wizard!</h2>
         <p>The yummy monsters are coming!<br>Protect your magical forest.<br>Throw magical green veggies to stop the yummy monsters!</p>
-        <p>🥦 Aim: Arrow Up / Down<br>🌿 Move: W / S<br>✨ Shoot: Space or Throw Greens!</p>
+        <p>🏃 Run: A / D (or ◀ ▶ keys)<br>⤒ Jump: W<br>🥦 Aim: Arrow Up / Down<br>✨ Shoot: Space or Throw Greens!</p>
         <p><strong>Choose your play time:</strong></p>
         <div class="duration-picker" role="group" aria-label="Choose game duration">
           <button type="button" class="duration-option" data-duration="20" aria-pressed="false">20 SECONDS</button>
@@ -136,10 +136,13 @@ button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
   </div>
 
   <div class="controls">
+    <button id="leftBtn" class="move-button" aria-label="Run left">◀</button>
+    <button id="rightBtn" class="move-button" aria-label="Run right">▶</button>
+    <button id="jumpBtn" class="move-button" aria-label="Jump">⤒ JUMP</button>
     <button id="upBtn" class="move-button" aria-label="Aim higher">▲ AIM</button>
     <button id="downBtn" class="move-button" aria-label="Aim lower">▼ AIM</button>
     <button class="cast-button" id="castBtn">🥦 THROW GREENS</button>
-    <div class="hint">Hold ▲ / ▼ to aim · W / S move · SPACE to throw</div>
+    <div class="hint">A / D run · W jump · ▲ / ▼ aim · SPACE to throw</div>
   </div>
 </div>
 
@@ -181,16 +184,24 @@ let texts = [];
 let boss = null;
 let animationFrameId = null;
 
+// Contra-style platformer physics: run left/right, jump, gravity.
+const GROUND_Y = 365;          // fox.y when standing on the ground
 const fox = {
   x: 110,
-  y: 365,
-  speed: 260,
-  minY: 145,
-  maxY: 355
+  y: GROUND_Y,
+  vy: 0,
+  onGround: true,
+  facing: 1,                   // 1 = facing right, -1 = facing left
+  speed: 260,                  // run speed (px/s)
+  minX: 45,
+  maxX: W - 60,
+  invincible: 0                // seconds of blinking safety after being hit
 };
+const GRAVITY = 1900;
+const JUMP_SPEED = 720;
 
-const keys = { up: false, down: false, moveUp: false, moveDown: false };
-const touch = { up: false, down: false };
+const keys = { up: false, down: false, left: false, right: false, jump: false };
+const touch = { up: false, down: false, left: false, right: false, jump: false };
 const aim = { angle: 0, speed: 100 };
 let audioContext = null;
 let musicInterval = null;
@@ -285,26 +296,33 @@ function drawFox() {
   const x = fox.x;
   const y = fox.y;
 
+  // Shadow stays on the ground and shrinks while jumping.
+  const lift = Math.max(0, GROUND_Y - y);
   ctx.fillStyle = "rgba(0,0,0,.2)";
   ctx.beginPath();
-  ctx.ellipse(x, y + 82, 40, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, GROUND_Y + 82, Math.max(18, 40 - lift * 0.12), 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Blink while invincible after a hit.
+  const blinkHidden = fox.invincible > 0 && Math.floor(fox.invincible * 14) % 2 === 0;
+
   // Frame 0 = standing still, frames 0-7 cycle while she moves up/down.
-  const frame = girlMoving ? Math.floor(girlAnimTime * 12) % GIRL_FRAMES : 0;
-  if (girlImg.complete && girlImg.naturalWidth) {
+  const frame = !fox.onGround ? 3 : (girlMoving ? Math.floor(girlAnimTime * 12) % GIRL_FRAMES : 0);
+  if (!blinkHidden && girlImg.complete && girlImg.naturalWidth) {
     const fw = girlImg.naturalWidth / GIRL_FRAMES;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
+    ctx.translate(x, 0);
+    ctx.scale(fox.facing, 1);          // sprite faces right; mirror it when facing left
     ctx.drawImage(girlImg, frame * fw, 0, fw, girlImg.naturalHeight,
-                  x - GIRL_W / 2, y - 82, GIRL_W, GIRL_H);
+                  -GIRL_W / 2, y - 82, GIRL_W, GIRL_H);
     ctx.restore();
   }
 
   // Dotted trajectory guide shows the direction selected by the player.
   const aimRadians = aim.angle * Math.PI / 180;
-  const guideStartX = x + HAND_X;
+  const guideStartX = x + HAND_X * fox.facing;
   const guideStartY = y + HAND_Y;
   ctx.save();
   ctx.setLineDash([5, 7]);
@@ -313,7 +331,7 @@ function drawFox() {
   ctx.beginPath();
   ctx.moveTo(guideStartX, guideStartY);
   ctx.lineTo(
-    guideStartX + Math.cos(aimRadians) * 105,
+    guideStartX + Math.cos(aimRadians) * 105 * fox.facing,
     guideStartY + Math.sin(aimRadians) * 105
   );
   ctx.stroke();
@@ -321,17 +339,37 @@ function drawFox() {
 }
 
 function updateFox(dt) {
-  // W/S (or the fox movement keys) move the wizard vertically.
+  // A/D or Left/Right: run. Facing follows the last direction pressed.
   let direction = 0;
-  if (keys.moveUp) direction -= 1;
-  if (keys.moveDown) direction += 1;
+  if (keys.left || touch.left) direction -= 1;
+  if (keys.right || touch.right) direction += 1;
+  if (direction !== 0) fox.facing = direction;
 
-  girlMoving = direction !== 0;
+  fox.x += direction * fox.speed * dt;
+  fox.x = Math.max(fox.minX, Math.min(fox.maxX, fox.x));
+
+  // W (or JUMP button): jump. Release early for a shorter hop.
+  const jumpHeld = keys.jump || touch.jump;
+  if (jumpHeld && fox.onGround) {
+    fox.vy = -JUMP_SPEED;
+    fox.onGround = false;
+    playTone(520, 0.1, 0.03, "square");
+  }
+  if (!jumpHeld && fox.vy < -300) fox.vy = -300;
+
+  fox.vy += GRAVITY * dt;
+  fox.y += fox.vy * dt;
+  if (fox.y >= GROUND_Y) {
+    fox.y = GROUND_Y;
+    fox.vy = 0;
+    fox.onGround = true;
+  }
+
+  if (fox.invincible > 0) fox.invincible = Math.max(0, fox.invincible - dt);
+
+  girlMoving = direction !== 0 && fox.onGround;
   if (girlMoving) girlAnimTime += dt;
   else girlAnimTime = 0;
-
-  fox.y += direction * fox.speed * dt;
-  fox.y = Math.max(fox.minY, Math.min(fox.maxY, fox.y));
 
   // Arrow keys / on-screen buttons manually choose the firing angle.
   let aimDirection = 0;
@@ -349,7 +387,8 @@ function spawnMonster(golden = false) {
   const emoji = foods[Math.floor(Math.random() * foods.length)];
   monsters.push({
     x: W + 40,
-    y: 155 + Math.random() * 265,
+    // Half walk on the ground (jump or shoot them), half float in the air (aim up).
+    y: golden ? 250 + Math.random() * 100 : (Math.random() < 0.5 ? 420 : 180 + Math.random() * 120),
     size: golden ? 30 : 25,
     emoji,
     speed: golden ? 1.7 : 1.1 + Math.random() * 1.1,
@@ -454,7 +493,7 @@ function drawBoss() {
 function shootStar() {
   if (gameState !== "playing") return;
 
-  const startX = fox.x + HAND_X;
+  const startX = fox.x + HAND_X * fox.facing;
   const startY = fox.y + HAND_Y;
   const angle = aim.angle * Math.PI / 180;
 
@@ -463,7 +502,7 @@ function shootStar() {
   stars.push({
     x: startX,
     y: startY,
-    vx: Math.cos(angle) * speed,
+    vx: Math.cos(angle) * speed * fox.facing,
     vy: Math.sin(angle) * speed,
     rotation: 0,
     remove: false
@@ -667,6 +706,8 @@ function updateHUD() {
 }
 
 function loseHeart() {
+  if (fox.invincible > 0) return;
+  fox.invincible = 1.2;
   if (hearts <= 0 || gameState !== "playing") return;
 
   hearts--;
@@ -777,15 +818,35 @@ function update(dt) {
   for (const monster of monsters) {
     monster.x -= monster.speed * dt * 60;
 
-    if (monster.x < fox.x + 25) {
-      // Monsters only hurt the fox if they reach its vertical lane.
-      if (Math.abs(monster.y - (fox.y + 25)) < 65) {
+    // Touching the player: food hurts, golden boba heals.
+    const reach = monster.size * 0.8;
+    const touching =
+      Math.abs(monster.x - fox.x) < 24 + reach &&
+      monster.y > fox.y - 70 - reach &&
+      monster.y < fox.y + 86 + reach;
+
+    if (touching && !monster.hit) {
+      if (monster.golden) {
+        monster.hit = true;
+        playPop();
+        burst(monster.x, monster.y, "#ffdf70");
+        if (hearts < 3) {
+          hearts++;
+          showText(monster.x, monster.y - 60, "+1 HEART!", "#a7ffe2");
+        } else {
+          showText(monster.x, monster.y - 60, "FULL HP!", "#ffe58d");
+        }
+        updateHUD();
+      } else if (fox.invincible <= 0) {
+        monster.remove = true;
         loseHeart();
       }
-      monster.remove = true;
     }
+
+    // Food that runs off the left edge is gone.
+    if (monster.x < -60) monster.remove = true;
   }
-  monsters = monsters.filter(m => !m.remove);
+  monsters = monsters.filter(m => !m.remove && !m.hit);
 
   // Move homing-direction stars along their chosen trajectories.
   for (const star of stars) {
@@ -841,15 +902,18 @@ function startGame() {
   texts = [];
   boss = null;
 
-  fox.y = 365;
+  fox.x = 110;
+  fox.y = GROUND_Y;
+  fox.vy = 0;
+  fox.onGround = true;
+  fox.facing = 1;
+  fox.invincible = 0;
+  girlMoving = false;
+  girlAnimTime = 0;
   aim.angle = 0;
 
-  keys.up = false;
-  keys.down = false;
-  keys.moveUp = false;
-  keys.moveDown = false;
-  touch.up = false;
-  touch.down = false;
+  Object.keys(keys).forEach(k => keys[k] = false);
+  Object.keys(touch).forEach(k => touch[k] = false);
 
   lastTime = 0;
   gameState = "playing";
@@ -865,12 +929,8 @@ function endGame() {
 
   gameState = "ended";
   stopBackgroundMusic();
-  keys.up = false;
-  keys.down = false;
-  keys.moveUp = false;
-  keys.moveDown = false;
-  touch.up = false;
-  touch.down = false;
+  Object.keys(keys).forEach(k => keys[k] = false);
+  Object.keys(touch).forEach(k => touch[k] = false);
 
   document.getElementById("finalScore").textContent = score;
 
@@ -895,32 +955,30 @@ function endGame() {
 // KEYBOARD CONTROLS
 // ==================================================
 window.addEventListener("keydown", e => {
-  if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) {
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
     e.preventDefault();
   }
   if (gameState !== "playing") return;
 
   if (e.code === "ArrowUp") keys.up = true;
   if (e.code === "ArrowDown") keys.down = true;
-  if (e.code === "KeyW") keys.moveUp = true;
-  if (e.code === "KeyS") keys.moveDown = true;
+  if (e.code === "KeyA" || e.code === "ArrowLeft") keys.left = true;
+  if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = true;
+  if (e.code === "KeyW") keys.jump = true;
   if (e.code === "Space" && !e.repeat) shootStar();
 });
 
 window.addEventListener("keyup", e => {
   if (e.code === "ArrowUp") keys.up = false;
   if (e.code === "ArrowDown") keys.down = false;
-  if (e.code === "KeyW") keys.moveUp = false;
-  if (e.code === "KeyS") keys.moveDown = false;
+  if (e.code === "KeyA" || e.code === "ArrowLeft") keys.left = false;
+  if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = false;
+  if (e.code === "KeyW") keys.jump = false;
 });
 
 window.addEventListener("blur", () => {
-  keys.up = false;
-  keys.down = false;
-  keys.moveUp = false;
-  keys.moveDown = false;
-  touch.up = false;
-  touch.down = false;
+  Object.keys(keys).forEach(k => keys[k] = false);
+  Object.keys(touch).forEach(k => touch[k] = false);
 });
 
 // ==================================================
@@ -950,6 +1008,9 @@ function setupMoveButton(buttonId, direction) {
 
 setupMoveButton("upBtn", "up");
 setupMoveButton("downBtn", "down");
+setupMoveButton("leftBtn", "left");
+setupMoveButton("rightBtn", "right");
+setupMoveButton("jumpBtn", "jump");
 
 // ==================================================
 // BUTTONS
